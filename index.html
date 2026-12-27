@@ -1,0 +1,566 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Wat eten we deze week? — Gezinsplanner</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Firebase App & Firestore SDK (compat voor single-file HTML) -->
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+    body { font-family: 'Inter', sans-serif; background-color: #e9edf2; color: #2d3748; }
+    .fade-in { animation: fadeIn 0.2s ease-out; }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+    .checked-item { text-decoration: line-through; opacity: 0.55; }
+  </style>
+</head>
+<body class="text-[#2d3748] min-h-screen flex flex-col">
+
+  <!-- Header -->
+  <header class="bg-[#f4f6f9] border-b border-[#d1d8e0] sticky top-0 z-30 shadow-sm">
+    <div class="max-w-6xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-600 to-teal-600 flex items-center justify-center text-white font-extrabold text-lg shadow">
+          🍽️
+        </div>
+        <div>
+          <h1 class="font-extrabold text-lg leading-tight text-[#1e293b]">Wat eten we deze week?</h1>
+          <p class="text-xs text-slate-500 font-medium">Weekmenu • Recepten • Live Boodschappenlijst</p>
+        </div>
+      </div>
+
+      <!-- Navigatie Tabs -->
+      <nav class="flex flex-wrap gap-1.5" id="main-nav">
+        <button onclick="switchTab('weekmenu')" data-tab="weekmenu" class="nav-btn px-3.5 py-2 rounded-lg text-sm font-semibold transition bg-emerald-600 text-white shadow-sm">
+          📅 Weekmenu
+        </button>
+        <button onclick="switchTab('boodschappen')" data-tab="boodschappen" class="nav-btn px-3.5 py-2 rounded-lg text-sm font-semibold transition text-slate-600 hover:bg-slate-200">
+          🛒 Boodschappen <span id="badge-shop" class="ml-1 px-1.5 py-0.5 text-[11px] rounded-full bg-emerald-100 text-emerald-800">0</span>
+        </button>
+        <button onclick="switchTab('recepten')" data-tab="recepten" class="nav-btn px-3.5 py-2 rounded-lg text-sm font-semibold transition text-slate-600 hover:bg-slate-200">
+          📖 Recepten
+        </button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="flex-1 max-w-6xl w-full mx-auto px-4 py-6">
+
+    <!-- ======================= TAB: WEEKMENU ======================= -->
+    <section id="tab-weekmenu" class="tab-panel fade-in">
+      <div class="mb-5 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 class="text-2xl font-extrabold text-[#1e293b]">Weekmenu</h2>
+          <p class="text-sm text-slate-600 mt-0.5">Kies per dag een gerecht en het aantal personen. De boodschappenlijst wordt automatisch bijgewerkt.</p>
+        </div>
+        <div class="flex items-center gap-2">
+          <span id="db-badge" class="px-2.5 py-1.5 rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-700 text-xs font-bold">
+            ☁️ Firebase verbonden
+          </span>
+          <button onclick="syncMenuToShoppingList()" class="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold shadow-sm transition">
+            🔄 Vul boodschappenlijst
+          </button>
+        </div>
+      </div>
+
+      <div id="week-grid" class="grid sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4"></div>
+    </section>
+
+    <!-- ======================= TAB: BOODSCHAPPEN ======================= -->
+    <section id="tab-boodschappen" class="tab-panel hidden fade-in">
+      <div class="mb-5 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 class="text-2xl font-extrabold text-[#1e293b]">Boodschappenlijst</h2>
+          <p class="text-sm text-slate-600 mt-0.5">Tik items aan in de winkel — live gesynchroniseerd over alle toestellen.</p>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <button onclick="clearCheckedItems()" class="px-3 py-2 rounded-lg border border-[#d1d8e0] bg-[#f4f6f9] hover:bg-slate-200 text-sm font-semibold">
+            🧹 Afgevinkte wissen
+          </button>
+          <button onclick="clearAllShopping()" class="px-3 py-2 rounded-lg border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 text-sm font-semibold">
+            🗑️ Lijst leegmaken
+          </button>
+        </div>
+      </div>
+
+      <!-- Los item toevoegen -->
+      <div class="bg-[#f4f6f9] rounded-2xl p-4 border border-[#d1d8e0] shadow-sm mb-5 flex flex-wrap gap-2">
+        <input id="new-item-name" type="text" placeholder="Extra toevoegen (bv. melk, brood, toiletpapier...)"
+          class="flex-1 min-w-[200px] px-3.5 py-2.5 rounded-xl border border-[#d1d8e0] bg-white/80 focus:outline-none focus:border-emerald-500 text-sm"
+          onkeydown="if(event.key==='Enter') addCustomItem()" />
+        <input id="new-item-qty" type="text" placeholder="Aantal (optioneel)"
+          class="w-36 px-3.5 py-2.5 rounded-xl border border-[#d1d8e0] bg-white/80 focus:outline-none focus:border-emerald-500 text-sm"
+          onkeydown="if(event.key==='Enter') addCustomItem()" />
+        <button onclick="addCustomItem()" class="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm shadow-sm">
+          + Toevoegen
+        </button>
+      </div>
+
+      <div id="shopping-list" class="bg-[#f4f6f9] rounded-2xl border border-[#d1d8e0] shadow-sm divide-y divide-[#dfe5ec] overflow-hidden"></div>
+    </section>
+
+    <!-- ======================= TAB: RECEPTEN ======================= -->
+    <section id="tab-recepten" class="tab-panel hidden fade-in">
+      <div class="mb-5 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 class="text-2xl font-extrabold text-[#1e293b]">Receptenbibliotheek</h2>
+          <p class="text-sm text-slate-600 mt-0.5">Alle ingrediënten worden automatisch omgerekend naar het gekozen aantal personen.</p>
+        </div>
+        <button onclick="openRecipeModal()" class="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold shadow-sm">
+          + Nieuw recept
+        </button>
+      </div>
+
+      <div id="recipes-grid" class="grid sm:grid-cols-2 lg:grid-cols-3 gap-4"></div>
+    </section>
+
+  </main>
+
+  <!-- Modal: Nieuw / Bewerk Recept -->
+  <div id="recipe-modal" class="hidden fixed inset-0 bg-slate-900/50 z-50 flex items-center justify-center p-4">
+    <div class="bg-[#f4f6f9] rounded-2xl max-w-lg w-full p-6 shadow-xl border border-[#d1d8e0]">
+      <h3 class="text-lg font-extrabold text-[#1e293b] mb-3">Nieuw recept toevoegen</h3>
+      <div class="space-y-3">
+        <div>
+          <label class="block text-xs font-bold text-slate-600 mb-1">Naam van het gerecht</label>
+          <input id="rec-name" type="text" placeholder="bv. Lasagne bolognese"
+            class="w-full px-3 py-2 rounded-lg border border-[#d1d8e0] bg-white/90 text-sm focus:outline-none focus:border-emerald-500" />
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-bold text-slate-600 mb-1">Basis aantal personen</label>
+            <input id="rec-servings" type="number" min="1" value="4"
+              class="w-full px-3 py-2 rounded-lg border border-[#d1d8e0] bg-white/90 text-sm focus:outline-none focus:border-emerald-500" />
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-600 mb-1">Bereidingstijd (min)</label>
+            <input id="rec-time" type="number" min="5" value="30"
+              class="w-full px-3 py-2 rounded-lg border border-[#d1d8e0] bg-white/90 text-sm focus:outline-none focus:border-emerald-500" />
+          </div>
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-slate-600 mb-1">Ingrediënten (1 per regel, formaat: <code>aantal eenheid naam</code>)</label>
+          <textarea id="rec-ingredients" rows="5" placeholder="500 g gehakt&#10;400 g pasta&#10;1 blik tomatenblokjes&#10;2 uien"
+            class="w-full px-3 py-2 rounded-lg border border-[#d1d8e0] bg-white/90 text-sm font-mono focus:outline-none focus:border-emerald-500"></textarea>
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-slate-600 mb-1">Korte notitie (optioneel)</label>
+          <input id="rec-note" type="text" placeholder="bv. Lekker met geraspte kaas"
+            class="w-full px-3 py-2 rounded-lg border border-[#d1d8e0] bg-white/90 text-sm focus:outline-none focus:border-emerald-500" />
+        </div>
+      </div>
+      <div class="flex justify-end gap-2 mt-5">
+        <button onclick="closeRecipeModal()" class="px-4 py-2 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-200">Annuleren</button>
+        <button onclick="saveRecipe()" class="px-4 py-2 rounded-lg text-sm font-bold bg-emerald-600 text-white hover:bg-emerald-700">Opslaan</button>
+      </div>
+    </div>
+  </div>
+
+  <footer class="py-4 text-center text-xs text-slate-400 border-t border-[#d1d8e0] bg-[#f4f6f9]">
+    Gezinsplanner • Weekmenu &amp; Slimme Boodschappenlijst
+  </footer>
+
+<script>
+// ============================================================
+// CONFIG & FIREBASE
+// ============================================================
+const DAYS = ['Maandag', 'Dinsdag', 'Woensdag', 'Donderdag', 'Vrijdag', 'Zaterdag', 'Zondag'];
+
+const firebaseConfig = {
+  apiKey: "AIzaSyCDbgvzXjdhH4HUQwy6h1gbbHVQutoF0wo",
+  authDomain: "oefeningen-marlo.firebaseapp.com",
+  projectId: "oefeningen-marlo",
+  storageBucket: "oefeningen-marlo.firebasestorage.app",
+  messagingSenderId: "133502396043",
+  appId: "1:133502396043:web:439a6b9052a6302bc8568e"
+};
+
+let db = null;
+try {
+  firebase.initializeApp(firebaseConfig);
+  db = firebase.firestore();
+} catch (e) {
+  console.error('Firebase init fout:', e);
+}
+
+const DEFAULT_RECIPES = [
+  {
+    id: 'r1',
+    name: 'Pasta bolognese (met rode wijn)',
+    servings: 4,
+    time: 45,
+    note: 'Traag laten sudderen voor extra smaak.',
+    ingredients: [
+      { qty: 500, unit: 'g', name: 'gemengd gehakt' },
+      { qty: 400, unit: 'g', name: 'spaghetti' },
+      { qty: 2, unit: 'blikken', name: 'tomatenblokjes' },
+      { qty: 1, unit: 'glas', name: 'rode wijn' },
+      { qty: 2, unit: 'stuks', name: 'ui' },
+      { qty: 2, unit: 'teentjes', name: 'knoflook' },
+      { qty: 2, unit: 'stuks', name: 'wortel' }
+    ]
+  },
+  {
+    id: 'r2',
+    name: 'Woknoedels met kip & groenten',
+    servings: 4,
+    time: 25,
+    note: 'Afwerken met sojasaus en sesamzaad.',
+    ingredients: [
+      { qty: 500, unit: 'g', name: 'kipfilet' },
+      { qty: 400, unit: 'g', name: 'woknoedels' },
+      { qty: 2, unit: 'stuks', name: 'paprika' },
+      { qty: 1, unit: 'stronk', name: 'broccoli' },
+      { qty: 4, unit: 'el', name: 'sojasaus' }
+    ]
+  },
+  {
+    id: 'r3',
+    name: 'Varkensgebraad met witloofsalade & appel',
+    servings: 4,
+    time: 60,
+    note: 'Op 180°C in de oven tot kerntemperatuur 65°C.',
+    ingredients: [
+      { qty: 600, unit: 'g', name: 'varkensgebraad' },
+      { qty: 4, unit: 'stronken', name: 'witloof' },
+      { qty: 2, unit: 'stuks', name: 'appel' },
+      { qty: 800, unit: 'g', name: 'aardappelen' },
+      { qty: 2, unit: 'el', name: 'mayonaise' }
+    ]
+  },
+  {
+    id: 'r4',
+    name: 'Griekse kipgyros met tzatziki & pita',
+    servings: 4,
+    time: 30,
+    note: 'Kruiden met oregano, paprikapoeder en citroen.',
+    ingredients: [
+      { qty: 500, unit: 'g', name: 'kipreepjes' },
+      { qty: 4, unit: 'stuks', name: 'pitabroodjes' },
+      { qty: 1, unit: 'stuk', name: 'komkommer' },
+      { qty: 250, unit: 'g', name: 'Griekse yoghurt' },
+      { qty: 2, unit: 'stuks', name: 'tomaat' }
+    ]
+  }
+];
+
+let recipes = JSON.parse(localStorage.getItem('wm_recipes') || 'null') || DEFAULT_RECIPES;
+let weekmenu = JSON.parse(localStorage.getItem('wm_weekmenu') || '{}'); // { Maandag: { recipeId, servings }, ... }
+let shopping = JSON.parse(localStorage.getItem('wm_shopping') || '[]'); // [{ id, name, qty, unit, checked, source }]
+
+function saveLocal() {
+  localStorage.setItem('wm_recipes', JSON.stringify(recipes));
+  localStorage.setItem('wm_weekmenu', JSON.stringify(weekmenu));
+  localStorage.setItem('wm_shopping', JSON.stringify(shopping));
+}
+
+// ============================================================
+// FIRESTORE SYNC (LIVE)
+// ============================================================
+function initFirestoreSync() {
+  if (!db) return;
+
+  db.collection('gezins_recepten').onSnapshot(snap => {
+    if (!snap.empty) {
+      recipes = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      saveLocal();
+      renderWeekmenu();
+      renderRecipes();
+    } else {
+      // Eerste keer: seed standaardrecepten in Firestore
+      DEFAULT_RECIPES.forEach(r => db.collection('gezins_recepten').doc(r.id).set(r));
+    }
+  }, err => console.warn('Recepten sync:', err));
+
+  db.collection('gezins_weekmenu').doc('huidige_week').onSnapshot(doc => {
+    if (doc.exists) {
+      weekmenu = doc.data() || {};
+      saveLocal();
+      renderWeekmenu();
+    }
+  }, err => console.warn('Weekmenu sync:', err));
+
+  db.collection('gezins_boodschappen').onSnapshot(snap => {
+    shopping = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    shopping.sort((a, b) => (a.checked === b.checked ? a.name.localeCompare(b.name) : a.checked ? 1 : -1));
+    saveLocal();
+    renderShopping();
+  }, err => console.warn('Boodschappen sync:', err));
+}
+
+// ============================================================
+// TABS
+// ============================================================
+function switchTab(tab) {
+  document.querySelectorAll('.tab-panel').forEach(el => el.classList.add('hidden'));
+  document.getElementById(`tab-${tab}`).classList.remove('hidden');
+  document.querySelectorAll('.nav-btn').forEach(btn => {
+    const active = btn.dataset.tab === tab;
+    btn.className = 'nav-btn px-3.5 py-2 rounded-lg text-sm font-semibold transition ' +
+      (active ? 'bg-emerald-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-200');
+  });
+}
+
+// ============================================================
+// WEEKMENU RENDER & ACTIES
+// ============================================================
+function renderWeekmenu() {
+  const grid = document.getElementById('week-grid');
+  const optionsHtml = `<option value="">— Nog niets gekozen —</option>` +
+    recipes.map(r => `<option value="${r.id}">${r.name}</option>`).join('');
+
+  grid.innerHTML = DAYS.map(day => {
+    const entry = weekmenu[day] || { recipeId: '', servings: 4 };
+    const rec = recipes.find(r => r.id === entry.recipeId);
+    return `
+      <div class="bg-[#f4f6f9] rounded-2xl p-4 border border-[#d1d8e0] shadow-sm flex flex-col justify-between">
+        <div>
+          <div class="flex items-center justify-between mb-2">
+            <span class="text-xs font-extrabold uppercase tracking-wider text-emerald-700">${day}</span>
+            ${rec ? `<span class="text-[11px] text-slate-500">⏱ ${rec.time} min</span>` : ''}
+          </div>
+          <select onchange="updateDay('${day}', this.value, null)"
+            class="w-full px-2.5 py-2 rounded-lg border border-[#d1d8e0] bg-white/90 text-sm font-semibold text-[#1e293b] focus:outline-none focus:border-emerald-500 mb-3">
+            ${optionsHtml.replace(`value="${entry.recipeId}"`, `value="${entry.recipeId}" selected`)}
+          </select>
+        </div>
+        ${rec ? `
+          <div class="flex items-center justify-between pt-2 border-t border-[#dfe5ec] text-xs">
+            <span class="text-slate-500 font-medium">Personen:</span>
+            <div class="flex items-center gap-1.5">
+              <button onclick="updateDay('${day}', '${entry.recipeId}', ${Math.max(1, (entry.servings||4)-1)})" class="w-6 h-6 rounded bg-slate-200 hover:bg-slate-300 font-bold">-</button>
+              <span class="font-bold w-5 text-center">${entry.servings || 4}</span>
+              <button onclick="updateDay('${day}', '${entry.recipeId}', ${(entry.servings||4)+1})" class="w-6 h-6 rounded bg-slate-200 hover:bg-slate-300 font-bold">+</button>
+            </div>
+          </div>
+        ` : `<p class="text-xs text-slate-400 italic">Kies een recept uit de lijst.</p>`}
+      </div>`;
+  }).join('');
+}
+
+function updateDay(day, recipeId, servings) {
+  const prev = weekmenu[day] || { servings: 4 };
+  weekmenu[day] = { recipeId, servings: servings !== null ? servings : (prev.servings || 4) };
+  saveLocal();
+  renderWeekmenu();
+  if (db) {
+    db.collection('gezins_weekmenu').doc('huidige_week').set(weekmenu).catch(console.error);
+  }
+}
+
+// ============================================================
+// AUTOMATISCHE BOODSCHAPPENLIJST
+// ============================================================
+async function syncMenuToShoppingList() {
+  const aggregated = {}; // key: "name|unit" -> { name, unit, qty }
+
+  DAYS.forEach(day => {
+    const entry = weekmenu[day];
+    if (!entry || !entry.recipeId) return;
+    const rec = recipes.find(r => r.id === entry.recipeId);
+    if (!rec) return;
+    const factor = (entry.servings || rec.servings) / (rec.servings || 4);
+
+    (rec.ingredients || []).forEach(ing => {
+      const nameNorm = ing.name.trim().toLowerCase();
+      const unitNorm = (ing.unit || '').trim().toLowerCase();
+      const key = `${nameNorm}|${unitNorm}`;
+      const scaled = Math.round(ing.qty * factor * 10) / 10;
+      if (!aggregated[key]) {
+        aggregated[key] = { name: ing.name.trim(), unit: ing.unit || '', qty: 0 };
+      }
+      aggregated[key].qty = Math.round((aggregated[key].qty + scaled) * 10) / 10;
+    });
+  });
+
+  // Behoud losse items (source === 'manual')
+  const manuals = shopping.filter(i => i.source === 'manual');
+  const generated = Object.entries(aggregated).map(([key, v]) => ({
+    id: 'menu_' + key.replace(/[^a-z0-9]/g, '_'),
+    name: v.name,
+    qty: `${v.qty} ${v.unit}`.trim(),
+    checked: false,
+    source: 'menu'
+  }));
+
+  shopping = [...manuals, ...generated];
+  saveLocal();
+  renderShopping();
+
+  if (db) {
+    const batch = db.batch();
+    const oldSnap = await db.collection('gezins_boodschappen').where('source', '==', 'menu').get();
+    oldSnap.docs.forEach(d => batch.delete(d.ref));
+    generated.forEach(item => batch.set(db.collection('gezins_boodschappen').doc(item.id), item));
+    await batch.commit();
+  }
+
+  switchTab('boodschappen');
+}
+
+function renderShopping() {
+  const list = document.getElementById('shopping-list');
+  const openCount = shopping.filter(i => !i.checked).length;
+  document.getElementById('badge-shop').textContent = openCount;
+
+  if (shopping.length === 0) {
+    list.innerHTML = `<div class="p-8 text-center text-sm text-slate-400">Je boodschappenlijst is leeg. Voeg iets toe of vul hem vanuit het Weekmenu!</div>`;
+    return;
+  }
+
+  list.innerHTML = shopping.map(item => `
+    <div class="flex items-center justify-between px-4 py-3 hover:bg-[#e3e8ee] transition">
+      <label class="flex items-center gap-3 cursor-pointer flex-1">
+        <input type="checkbox" ${item.checked ? 'checked' : ''} onchange="toggleItem('${item.id}')"
+          class="w-5 h-5 accent-emerald-600 rounded" />
+        <span class="text-sm font-medium ${item.checked ? 'checked-item' : 'text-[#1e293b]'}">
+          ${item.name}
+          ${item.qty ? `<span class="ml-1.5 text-xs font-bold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded">${item.qty}</span>` : ''}
+        </span>
+      </label>
+      <button onclick="deleteItem('${item.id}')" class="text-slate-400 hover:text-rose-600 text-xs font-bold px-2">✕</button>
+    </div>
+  `).join('');
+}
+
+function addCustomItem() {
+  const nameEl = document.getElementById('new-item-name');
+  const qtyEl = document.getElementById('new-item-qty');
+  const name = nameEl.value.trim();
+  if (!name) return;
+  const item = {
+    id: 'man_' + Date.now(),
+    name,
+    qty: qtyEl.value.trim(),
+    checked: false,
+    source: 'manual'
+  };
+  shopping.push(item);
+  saveLocal();
+  renderShopping();
+  if (db) db.collection('gezins_boodschappen').doc(item.id).set(item).catch(console.error);
+  nameEl.value = '';
+  qtyEl.value = '';
+  nameEl.focus();
+}
+
+function toggleItem(id) {
+  const item = shopping.find(i => i.id === id);
+  if (!item) return;
+  item.checked = !item.checked;
+  saveLocal();
+  renderShopping();
+  if (db) db.collection('gezins_boodschappen').doc(id).update({ checked: item.checked }).catch(console.error);
+}
+
+function deleteItem(id) {
+  shopping = shopping.filter(i => i.id !== id);
+  saveLocal();
+  renderShopping();
+  if (db) db.collection('gezins_boodschappen').doc(id).delete().catch(console.error);
+}
+
+async function clearCheckedItems() {
+  const toDel = shopping.filter(i => i.checked);
+  shopping = shopping.filter(i => !i.checked);
+  saveLocal();
+  renderShopping();
+  if (db && toDel.length) {
+    const batch = db.batch();
+    toDel.forEach(i => batch.delete(db.collection('gezins_boodschappen').doc(i.id)));
+    await batch.commit();
+  }
+}
+
+async function clearAllShopping() {
+  if (!confirm('Hele boodschappenlijst leegmaken?')) return;
+  const toDel = [...shopping];
+  shopping = [];
+  saveLocal();
+  renderShopping();
+  if (db && toDel.length) {
+    const batch = db.batch();
+    toDel.forEach(i => batch.delete(db.collection('gezins_boodschappen').doc(i.id)));
+    await batch.commit();
+  }
+}
+
+// ============================================================
+// RECEPTEN
+// ============================================================
+function renderRecipes() {
+  const grid = document.getElementById('recipes-grid');
+  grid.innerHTML = recipes.map(r => `
+    <div class="bg-[#f4f6f9] rounded-2xl p-5 border border-[#d1d8e0] shadow-sm flex flex-col justify-between">
+      <div>
+        <div class="flex items-start justify-between gap-2 mb-2">
+          <h3 class="font-bold text-[#1e293b] text-base leading-snug">${r.name}</h3>
+          <button onclick="deleteRecipe('${r.id}')" class="text-slate-300 hover:text-rose-500 text-xs font-bold" title="Verwijder recept">✕</button>
+        </div>
+        <p class="text-xs text-slate-500 mb-3">👥 Basis: ${r.servings} pers. • ⏱ ${r.time} min</p>
+        <ul class="text-xs text-[#2d3748] space-y-1 mb-3">
+          ${(r.ingredients || []).map(i => `<li>• <strong>${i.qty} ${i.unit}</strong> ${i.name}</li>`).join('')}
+        </ul>
+        ${r.note ? `<p class="text-[11px] italic text-slate-500 border-t border-[#dfe5ec] pt-2">${r.note}</p>` : ''}
+      </div>
+    </div>
+  `).join('');
+}
+
+function openRecipeModal() {
+  document.getElementById('recipe-modal').classList.remove('hidden');
+}
+function closeRecipeModal() {
+  document.getElementById('recipe-modal').classList.add('hidden');
+}
+
+function parseIngredients(text) {
+  return text.split('
+').map(l => l.trim()).filter(Boolean).map(line => {
+    const m = line.match(/^(\d+(?:[.,]\d+)?)\s+(\S+)\s+(.+)$/);
+    if (m) return { qty: parseFloat(m[1].replace(',', '.')), unit: m[2], name: m[3] };
+    return { qty: 1, unit: 'x', name: line };
+  });
+}
+
+function saveRecipe() {
+  const name = document.getElementById('rec-name').value.trim();
+  if (!name) return;
+  const rec = {
+    id: 'r_' + Date.now(),
+    name,
+    servings: parseInt(document.getElementById('rec-servings').value, 10) || 4,
+    time: parseInt(document.getElementById('rec-time').value, 10) || 30,
+    ingredients: parseIngredients(document.getElementById('rec-ingredients').value),
+    note: document.getElementById('rec-note').value.trim()
+  };
+  recipes.push(rec);
+  saveLocal();
+  renderRecipes();
+  renderWeekmenu();
+  if (db) db.collection('gezins_recepten').doc(rec.id).set(rec).catch(console.error);
+  document.getElementById('rec-name').value = '';
+  document.getElementById('rec-ingredients').value = '';
+  document.getElementById('rec-note').value = '';
+  closeRecipeModal();
+}
+
+function deleteRecipe(id) {
+  if (!confirm('Dit recept verwijderen?')) return;
+  recipes = recipes.filter(r => r.id !== id);
+  saveLocal();
+  renderRecipes();
+  renderWeekmenu();
+  if (db) db.collection('gezins_recepten').doc(id).delete().catch(console.error);
+}
+
+// Init
+renderWeekmenu();
+renderRecipes();
+renderShopping();
+initFirestoreSync();
+</script>
+</body>
+</html>
