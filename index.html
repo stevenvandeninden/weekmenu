@@ -517,8 +517,7 @@ function closeRecipeModal() {
 }
 
 function parseIngredients(text) {
-  return text.split('
-').map(l => l.trim()).filter(Boolean).map(line => {
+return text.split('\n').map(l => l.trim()).filter(Boolean).map(line => {
     const m = line.match(/^(\d+(?:[.,]\d+)?)\s+(\S+)\s+(.+)$/);
     if (m) return { qty: parseFloat(m[1].replace(',', '.')), unit: m[2], name: m[3] };
     return { qty: 1, unit: 'x', name: line };
